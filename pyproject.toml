@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "alealottery"
+version = "0.1.0"
+description = "An experimental lottery research platform for statistical analysis, machine learning, historical backtesting and virtual betting simulations."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+alea = "alealottery.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/alealottery"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
