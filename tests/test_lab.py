@@ -5,7 +5,18 @@ from math import comb
 import numpy as np
 import pytest
 
-from alealottery import anomaly, backtest, data, ledger, odds, popularity, randomness, value
+from alealottery import (
+    anomaly,
+    backtest,
+    data,
+    ledger,
+    odds,
+    popularity,
+    randomness,
+    scan,
+    value,
+    world,
+)
 from alealottery.data import Draw
 from alealottery.games import GAMES, MEGASENA
 from alealottery.strategies import STRATEGIES, pick_from
@@ -213,8 +224,10 @@ def test_frozen_anomaly_test():
         rows = np.sort(np.argsort(-keys, 1)[:, :6] + 1, 1)
         return [Draw(i + 1, date(2020, 1, 1), tuple(map(int, r))) for i, r in enumerate(rows)]
 
-    fair = [anomaly.test(history(np.ones(60)))[2] < 0.05 for _ in range(100)]
-    loaded = [anomaly.test(history(np.linspace(0.8, 1.2, 60)))[2] < 0.05 for _ in range(10)]
+    fair = [anomaly.test(MEGASENA, history(np.ones(60)))[2] < 0.05 for _ in range(100)]
+    loaded = [
+        anomaly.test(MEGASENA, history(np.linspace(0.8, 1.2, 60)))[2] < 0.05 for _ in range(10)
+    ]
     assert sum(fair) <= 12 and sum(loaded) >= 9
 
 
@@ -225,3 +238,60 @@ def test_shared_prize_value():
     assert value.share(10) == pytest.approx((1 / (1 + rng.poisson(10, 200_000))).mean(), rel=0.01)
     crowded = value.top_prize_value(MEGASENA, 1e9, 3e9)
     assert crowded < value.top_prize_value(MEGASENA, 1e9, 3e9, crowd=0.5) < alone
+
+
+def _urn(rng, draws, pool, drawn, weights=None):
+    keys = rng.random((draws, pool))
+    if weights is not None:
+        keys = keys ** (1 / weights)
+    m = np.zeros((draws, pool), dtype=np.int8)
+    np.put_along_axis(m, np.argsort(-keys, 1)[:, :drawn], 1, axis=1)
+    return m
+
+
+@pytest.mark.parametrize(("pool", "drawn"), [(60, 6), (25, 15), (10, 1)])
+def test_scan_false_alarms(pool, drawn):
+    """Em urnas justas cada teste acusa perto de 5%, inclusive o calibrado por simulação."""
+    rng = np.random.default_rng(4)
+    p = []
+    for _ in range(150):
+        m = _urn(rng, 320, pool, drawn)
+        p.append(
+            [scan.persistence(m, drawn), scan.memory(m, drawn), scan.temporary(m, drawn, 1000)]
+        )
+    assert np.all((np.array(p) < 0.05).mean(0) < 0.11)
+
+
+def test_scan_finds_a_temporary_defect():
+    """Um único número viciado durante um quarto do histórico."""
+    rng = np.random.default_rng(5)
+    m = _urn(rng, 1600, 60, 6)
+    weights = np.ones(60)
+    weights[37] = 2.5
+    m[400:800] = _urn(rng, 400, 60, 6, weights)
+    assert scan.temporary(m, 6, 2000) < 0.01
+
+
+def test_false_discovery_control():
+    found = scan.false_discovery([scan.Finding("x", "t", 1, p) for p in (0.04, 0.001, 0.9, 0.5)])
+    assert [f.p for f in found] == [0.001, 0.04, 0.5, 0.9]
+    assert [f.q for f in found] == pytest.approx([0.004, 0.08, 2 / 3, 0.9])
+
+
+def test_world_parsing():
+    html = (
+        '<a href="/lotto/results-31-12-1994" t>'
+        + "".join(
+            f'<div class="result small lotto-ball">{n}</div>' for n in (9, 17, 32, 36, 42, 44)
+        )
+        + '<div class="result small lotto-bonus-ball">16</div>'
+    )
+    assert list(world.parse_uk(html)) == [("1994-12-31", (9, 17, 32, 36, 42, 44))]
+    assert world._powerball("2015-10-03") == (59, 35) and world._powerball("2015-10-07") == (69, 26)
+    assert world._megamillions("2025-04-08") == (70, 24)
+    rows = [
+        ("2020-01-02", (1, 2, 3, 4, 5, 6)),
+        ("2020-01-01", (1, 1, 3, 4, 5, 6)),
+        ("2020-01-01", (1, 2, 3, 4, 5, 49)),
+    ]
+    assert [r[0] for r in world.check("uk-lotto-49", rows)] == ["2020-01-01", "2020-01-02"]

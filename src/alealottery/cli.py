@@ -2,11 +2,13 @@
 
 import argparse
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-from . import anomaly, backtest, data, ledger, odds, popularity, randomness, value
+from . import anomaly, backtest, data, ledger, odds, popularity, randomness, scan, value, world
 from .games import GAMES, Game
 from .strategies import STRATEGIES, pick_from
 
@@ -34,6 +36,15 @@ def cmd_update(game: Game, args) -> None:
         if checked
         else "Aviso: a Caixa não respondeu; dados só do espelho comunitário."
     )
+
+
+def cmd_frequency(game: Game, args) -> None:
+    counts = data.matrix(game, args.draws).sum(0)
+    order = np.argsort(-counts, kind="stable")
+    expected = len(args.draws) * game.drawn / game.pool
+    print(f"{game.name}, {num(len(args.draws))} concursos. Esperado por dezena: {num(expected, 1)}")
+    for label, idx in (("Mais sorteadas", order[:10]), ("Menos sorteadas", order[::-1][:10])):
+        print(f"  {label}: " + ", ".join(f"{i + game.first:02d} ({counts[i]})" for i in idx))
 
 
 def cmd_test(game: Game, args) -> None:
@@ -88,9 +99,11 @@ def cmd_audit(game: Game, args) -> None:
 
 
 def cmd_anomaly(game: Game, args) -> None:
-    n, z, p = anomaly.test(args.draws)
-    total = len(anomaly.FUTURE)
-    print(f"Hipótese congelada em 30/12/2026: {n} de {total} concursos futuros observados")
+    n, z, p = anomaly.test(game, args.draws)
+    total = len(anomaly.hypothesis(game).future)
+    print(
+        f"{game.name}, hipótese congelada em 30/12/2026: {n} de {total} concursos futuros observados"
+    )
     if n < total:
         print(f"  Parcial, sem valor de prova: z = {num(z, 2)}. A leitura é só no fim.")
     else:
@@ -114,6 +127,32 @@ def cmd_value(game: Game, args) -> None:
         v = value.top_prize_value(game, args.premio, args.arrecadacao, crowd)
         print(f"  {label:<38} R$ {num(v, 2)}")
     print("A chance de ganhar é a mesma em todas as linhas. Só muda com quantos se divide.")
+
+
+def cmd_collect(game: Game, args) -> None:
+    sizes = world.collect(args.raiz / "data" / "mundo", datetime.now(UTC).year)
+    print(f"{len(sizes)} séries, {num(sum(sizes.values()))} sorteios")
+
+
+def _examine(series: world.Series) -> list[scan.Finding]:
+    return scan.examine(series.key, series.matrix(), series.drawn)
+
+
+def cmd_scan(game: Game, args) -> None:
+    series = [s for s in world.load(args.raiz / "data" / "mundo") if len(s.rows) >= scan.MIN_DRAWS]
+    if not series:
+        raise ValueError("sem dados do mundo. Rode primeiro: alea coletar")
+    with ProcessPoolExecutor() as pool:
+        found = scan.false_discovery([f for fs in pool.map(_examine, series) for f in fs])
+    print(
+        f"{len(series)} séries, {num(sum(len(s.rows) for s in series))} sorteios, {len(found)} testes"
+    )
+    low = sum(f.p < 0.05 for f in found)
+    print(f"p abaixo de 0,05: {low} (o acaso daria cerca de {len(found) * 0.05:.0f})")
+    print(f"{'série':<28}{'teste':<14}{'sorteios':>9}{'p':>9}{'q':>8}")
+    for f in found[: args.linhas]:
+        flag = "  <- suspeita" if f.q < 0.05 else ""
+        print(f"{f.series:<28}{f.test:<14}{f.draws:>9}{num(f.p, 5):>9}{num(f.q, 3):>8}{flag}")
 
 
 def cmd_bet(game: Game, args) -> None:
@@ -146,12 +185,15 @@ def cmd_settle(game: Game, args) -> None:
 COMMANDS = {
     "odds": (cmd_odds, "probabilidades exatas"),
     "atualizar": (cmd_update, "baixa concursos novos"),
+    "frequencia": (cmd_frequency, "dezenas mais e menos sorteadas"),
     "testar": (cmd_test, "testa se os sorteios são compatíveis com o acaso"),
     "backtest": (cmd_backtest, "compara as estratégias no histórico"),
     "popularidade": (cmd_popularity, "estima quais dezenas o público mais aposta"),
     "valor": (cmd_value, "valor esperado da aposta, dado o prêmio e a arrecadação"),
     "anomalia": (cmd_anomaly, "acompanha o teste pré-registrado de vício"),
     "auditar": (cmd_audit, "compara o histórico local com a Caixa"),
+    "coletar": (cmd_collect, "baixa loterias do Brasil, dos EUA e do Reino Unido"),
+    "varrer": (cmd_scan, "caça vieses em todas as séries coletadas"),
     "apostar": (cmd_bet, "registra apostas virtuais para o próximo concurso"),
     "conferir": (cmd_settle, "confere as apostas virtuais já sorteadas"),
 }
@@ -168,8 +210,10 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         if name == "backtest":
             p.add_argument("--aquecimento", type=int, default=backtest.WARMUP)
+        if name == "varrer":
+            p.add_argument("--linhas", type=int, default=12)
         if name == "auditar":
-            p.add_argument("--desde", type=int, default=anomaly.FROZEN.start)
+            p.add_argument("--desde", type=int, default=1)
         if name == "valor":
             p.add_argument("--premio", type=float, required=True)
             p.add_argument("--arrecadacao", type=float, required=True)
@@ -181,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     args.csv = args.raiz / "data" / f"{game.key}.csv"
     args.ledger = args.raiz / "ledger" / f"{game.key}.jsonl"
     args.draws = data.load(game, args.csv)
-    if not args.draws and args.comando not in ("odds", "atualizar"):
+    if not args.draws and args.comando not in ("odds", "atualizar", "coletar", "varrer"):
         print("Sem histórico local. Rode primeiro: alea atualizar", file=sys.stderr)
         return 1
     try:

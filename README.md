@@ -8,7 +8,8 @@ Laboratório de análise estatística, simulação e inteligência artificial ap
 
 Nenhuma aposta real é feita. O projeto registra apostas virtuais **antes** do sorteio e confere depois.
 Ele não promete prever sorteios: mede, com controle, se alguma estratégia supera o acaso.
-Os achados estão em [docs/ESTUDO.md](docs/ESTUDO.md).
+Os achados estão em [docs/ESTUDO.md](docs/ESTUDO.md) (Mega-Sena) e
+[docs/VIESES.md](docs/VIESES.md) (caça a vieses em loterias do mundo).
 
 ## Uso
 
@@ -17,11 +18,14 @@ pip install -e ".[dev]"
 
 alea odds           # probabilidades exatas
 alea atualizar      # baixa concursos novos
+alea frequencia     # dezenas mais e menos sorteadas
 alea testar         # os sorteios são compatíveis com o acaso?
 alea backtest       # estratégias contra o histórico, sem ver o futuro
 alea popularidade   # quais dezenas o público mais aposta
 alea valor --premio 1e9 --arrecadacao 3.05e9
-alea anomalia       # acompanha o teste congelado em 30/12/2026
+alea anomalia       # acompanha o teste congelado em 30/12/2026 (também: --jogo lotofacil)
+alea coletar        # baixa 52 séries do Brasil, dos EUA e do Reino Unido
+alea varrer         # caça vieses em todas elas
 alea auditar        # compara o histórico com a Caixa (exige acesso ao site dela)
 ```
 
@@ -55,5 +59,8 @@ A Dupla Sena tem dois sorteios por concurso e ainda exige mudança no modelo de 
 
 Fonte: [loteriascaixa-api](https://loteriascaixa-api.herokuapp.com), espelho comunitário dos
 resultados da Caixa. A arrecadação está disponível de forma contínua a partir do concurso 1077.
+
+A caça a vieses usa ainda os dados abertos de Nova York ([data.ny.gov](https://data.ny.gov)) e o
+arquivo de [lottery.co.uk](https://www.lottery.co.uk/lotto/results).
 
 Projeto educacional. Loteria tem retorno esperado negativo e pode causar dependência.
