@@ -36,6 +36,8 @@ alea atualizar && alea conferir && alea apostar
 git add data ledger && git commit -m "Concurso novo" && git push
 ```
 
+Para registrar uma aposta sua: `alea apostar --dezenas 10 11 35 37 38 46 --nome vies-1550`.
+
 O `push` antes do sorteio é o que prova a data da aposta. O diário (`ledger/`) é encadeado por
 hash, recusa concurso já sorteado e não deixa trocar uma aposta registrada.
 

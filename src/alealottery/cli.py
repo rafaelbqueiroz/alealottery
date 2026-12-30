@@ -158,10 +158,18 @@ def cmd_scan(game: Game, args) -> None:
 def cmd_bet(game: Game, args) -> None:
     last = args.draws[-1].contest
     contest = args.concurso or last + 1
-    bets = {
-        s: [pick_from(game, s, args.draws, contest, i) for i in range(args.bilhetes)]
-        for s in STRATEGIES
-    }
+    if args.dezenas:
+        numbers = tuple(sorted(set(args.dezenas)))
+        if len(numbers) != game.pick or not set(numbers) <= set(game.numbers):
+            raise ValueError(f"informe {game.pick} dezenas diferentes do volante")
+        if args.nome in STRATEGIES:
+            raise ValueError(f"{args.nome} já é o nome de uma estratégia automática")
+        bets = {args.nome: [numbers]}
+    else:
+        bets = {
+            s: [pick_from(game, s, args.draws, contest, i) for i in range(args.bilhetes)]
+            for s in STRATEGIES
+        }
     new = ledger.register(args.ledger, contest, last, bets)
     print(f"Concurso {contest}: {new} apostas virtuais novas em {args.ledger}")
     for e in ledger.read(args.ledger):
@@ -220,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "apostar":
             p.add_argument("--concurso", type=int)
             p.add_argument("--bilhetes", type=int, default=1, help="apostas por estratégia")
+            p.add_argument("--dezenas", type=int, nargs="+", help="registra só esta aposta sua")
+            p.add_argument("--nome", default="manual", help="nome da aposta em --dezenas")
     args = parser.parse_args(argv)
     game = GAMES[args.jogo]
     args.csv = args.raiz / "data" / f"{game.key}.csv"

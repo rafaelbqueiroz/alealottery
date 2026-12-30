@@ -8,6 +8,7 @@ import pytest
 from alealottery import (
     anomaly,
     backtest,
+    cli,
     data,
     ledger,
     odds,
@@ -295,3 +296,14 @@ def test_world_parsing():
         ("2020-01-01", (1, 2, 3, 4, 5, 49)),
     ]
     assert [r[0] for r in world.check("uk-lotto-49", rows)] == ["2020-01-01", "2020-01-02"]
+
+
+def test_manual_bet(fair, tmp_path):
+    data.save(MEGASENA, fair[:10], tmp_path / "data" / "megasena.csv")
+    base = ["--raiz", str(tmp_path), "apostar", "--dezenas"]
+    assert cli.main([*base, "46", "10", "11", "35", "37", "38", "--nome", "minha"]) == 0
+    assert cli.main([*base, "1", "2", "3", "4", "5", "5"]) == 1
+    assert cli.main([*base, "1", "2", "3", "4", "5", "6", "--nome", "ml"]) == 1
+    (entry,) = ledger.read(tmp_path / "ledger" / "megasena.jsonl")
+    assert (entry["concurso"], entry["estrategia"]) == (11, "minha")
+    assert entry["dezenas"] == [10, 11, 35, 37, 38, 46]
